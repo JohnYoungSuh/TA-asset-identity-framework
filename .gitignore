@@ -1,0 +1,20 @@
+# Splunk local configurations
+local/
+
+# Python compiled files
+*.pyc
+__pycache__/
+
+# UCC build artifacts
+build/
+node_modules/
+package/
+dist/
+
+# Temporary files
+*.tmp
+*.bak
+*.swp
+
+# Logs and other runtime files
+*.log

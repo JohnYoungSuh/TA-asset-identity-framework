@@ -1,0 +1,8 @@
+<dashboard>
+  <label>Asset Workflow Diagram</label>
+  <row>
+    <panel>
+      <html src="/app/TA-asset-identity-framework/asset-identity-workflow-diagram.html"/>
+    </panel>
+  </row>
+</dashboard>

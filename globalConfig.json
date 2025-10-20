@@ -1,0 +1,30 @@
+{
+  "meta": {
+    "name": "TA-asset-identity-framework",
+    "version": "1.1.0",
+    "schemaVersion": "0.0.3",
+    "restRoot": "asset_identity_framework",
+    "displayName": "Asset and Identity Framework"
+  },
+  "pages": {
+    "configuration": {
+      "tabs": [
+        {
+          "name": "documentation",
+          "title": "Documentation",
+          "entity": [
+            {
+              "type": "custom",
+              "label": "Whitepaper and Diagram",
+              "field": "docs",
+              "options": {
+                "type": "staticContent",
+                "content": "See README/splunk-asset-identity-whitepaper.md and the 'Asset Workflow Diagram' dashboard for details."
+              }
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

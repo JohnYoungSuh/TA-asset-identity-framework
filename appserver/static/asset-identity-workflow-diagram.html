@@ -1,0 +1,811 @@
+<script type="text/javascript">
+        var gk_isXlsx = false;
+        var gk_xlsxFileLookup = {};
+        var gk_fileData = {};
+        function filledCell(cell) {
+          return cell !== '' && cell != null;
+        }
+        function loadFileData(filename) {
+        if (gk_isXlsx && gk_xlsxFileLookup[filename]) {
+            try {
+                var workbook = XLSX.read(gk_fileData[filename], { type: 'base64' });
+                var firstSheetName = workbook.SheetNames[0];
+                var worksheet = workbook.Sheets[firstSheetName];
+
+                // Convert sheet to JSON to filter blank rows
+                var jsonData = XLSX.utils.sheet_to_json(worksheet, { header: 1, blankrows: false, defval: '' });
+                // Filter out blank rows (rows where all cells are empty, null, or undefined)
+                var filteredData = jsonData.filter(row => row.some(filledCell));
+
+                // Heuristic to find the header row by ignoring rows with fewer filled cells than the next row
+                var headerRowIndex = filteredData.findIndex((row, index) =>
+                  row.filter(filledCell).length >= filteredData[index + 1]?.filter(filledCell).length
+                );
+                // Fallback
+                if (headerRowIndex === -1 || headerRowIndex > 25) {
+                  headerRowIndex = 0;
+                }
+
+                // Convert filtered JSON back to CSV
+                var csv = XLSX.utils.aoa_to_sheet(filteredData.slice(headerRowIndex)); // Create a new sheet from filtered array of arrays
+                csv = XLSX.utils.sheet_to_csv(csv, { header: 1 });
+                return csv;
+            } catch (e) {
+                console.error(e);
+                return "";
+            }
+        }
+        return gk_fileData[filename] || "";
+        }
+        </script><!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Asset & Identity Resolution Workflow</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            padding: 20px;
+            min-height: 100vh;
+        }
+
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 12px;
+            padding: 30px;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+        }
+
+        h1 {
+            text-align: center;
+            color: #2d3748;
+            margin-bottom: 10px;
+            font-size: 2em;
+        }
+
+        .subtitle {
+            text-align: center;
+            color: #718096;
+            margin-bottom: 30px;
+            font-size: 1.1em;
+        }
+
+        .workflow {
+            display: flex;
+            flex-direction: column;
+            gap: 30px;
+            position: relative;
+        }
+
+        .layer {
+            display: flex;
+            flex-direction: column;
+            padding: 20px;
+            border-radius: 8px;
+            position: relative;
+        }
+
+        .layer-title {
+            font-size: 1.3em;
+            font-weight: bold;
+            margin-bottom: 15px;
+            padding: 10px;
+            border-radius: 6px;
+            text-align: center;
+            color: white;
+        }
+
+        .sources {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        }
+
+        .sources .layer-title {
+            background: rgba(255,255,255,0.2);
+        }
+
+        .normalization {
+            background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+        }
+
+        .normalization .layer-title {
+            background: rgba(255,255,255,0.2);
+        }
+
+        .kvstore {
+            background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);
+        }
+
+        .kvstore .layer-title {
+            background: rgba(255,255,255,0.2);
+        }
+
+        .consumers {
+            background: linear-gradient(135deg, #43e97b 0%, #38f9d7 100%);
+        }
+
+        .consumers .layer-title {
+            background: rgba(255,255,255,0.2);
+        }
+
+        .boxes {
+            display: flex;
+            justify-content: space-around;
+            gap: 15px;
+            flex-wrap: wrap;
+        }
+
+        .box {
+            flex: 1;
+            min-width: 150px;
+            padding: 15px;
+            background: white;
+            border-radius: 8px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            position: relative;
+        }
+
+        .box:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 8px 20px rgba(0,0,0,0.2);
+        }
+
+        .box-icon {
+            font-size: 2em;
+            margin-bottom: 8px;
+        }
+
+        .box-label {
+            font-weight: 600;
+            color: #2d3748;
+            font-size: 0.9em;
+        }
+
+        .box-desc {
+            font-size: 0.75em;
+            color: #718096;
+            margin-top: 5px;
+        }
+
+        .arrow {
+            text-align: center;
+            font-size: 2em;
+            color: #cbd5e0;
+            margin: -10px 0;
+        }
+
+        .feedback-arrow {
+            position: absolute;
+            right: -40px;
+            top: 50%;
+            transform: translateY(-50%);
+            font-size: 3em;
+            color: #fbbf24;
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 0.6; transform: translateY(-50%) scale(1); }
+            50% { opacity: 1; transform: translateY(-50%) scale(1.1); }
+        }
+
+        .pitfalls {
+            margin-top: 30px;
+            padding: 20px;
+            background: #fff3cd;
+            border-left: 4px solid #ffc107;
+            border-radius: 6px;
+        }
+
+        .pitfalls-title {
+            font-size: 1.2em;
+            font-weight: bold;
+            color: #856404;
+            margin-bottom: 15px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .pitfall-list {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 15px;
+        }
+
+        .pitfall-item {
+            padding: 12px;
+            background: white;
+            border-radius: 6px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+        }
+
+        .pitfall-header {
+            font-weight: 600;
+            color: #dc3545;
+            margin-bottom: 5px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .pitfall-desc {
+            font-size: 0.9em;
+            color: #495057;
+        }
+
+        .legend {
+            margin-top: 30px;
+            padding: 20px;
+            background: #f8f9fa;
+            border-radius: 6px;
+        }
+
+        .legend-title {
+            font-weight: bold;
+            margin-bottom: 10px;
+            color: #2d3748;
+        }
+
+        .legend-items {
+            display: flex;
+            gap: 20px;
+            flex-wrap: wrap;
+        }
+
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .legend-color {
+            width: 30px;
+            height: 20px;
+            border-radius: 4px;
+        }
+
+        .modal {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0,0,0,0.7);
+            z-index: 1000;
+            justify-content: center;
+            align-items: center;
+        }
+
+        .modal-content {
+            background: white;
+            padding: 30px;
+            border-radius: 12px;
+            max-width: 600px;
+            max-height: 80vh;
+            overflow-y: auto;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.4);
+        }
+
+        .modal-title {
+            font-size: 1.5em;
+            font-weight: bold;
+            color: #2d3748;
+            margin-bottom: 15px;
+        }
+
+        .modal-close {
+            float: right;
+            font-size: 1.5em;
+            cursor: pointer;
+            color: #718096;
+        }
+
+        .modal-close:hover {
+            color: #2d3748;
+        }
+
+        @media (max-width: 768px) {
+            .boxes {
+                flex-direction: column;
+            }
+
+            .feedback-arrow {
+                display: none;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔄 Asset & Identity Resolution Workflow</h1>
+        <p class="subtitle">Building Reliable Frameworks in Splunk Enterprise Security</p>
+
+        <div class="workflow">
+            <!-- Data Sources Layer -->
+            <div class="layer sources">
+                <div class="layer-title">📥 DATA SOURCES LAYER</div>
+                <div class="boxes">
+                    <div class="box" onclick="showDetails('epp')">
+                        <div class="box-icon">🛡️</div>
+                        <div class="box-label">EPP/EDR</div>
+                        <div class="box-desc">CrowdStrike, McAfee, Defender</div>
+                    </div>
+                    <div class="box" onclick="showDetails('network')">
+                        <div class="box-icon">🌐</div>
+                        <div class="box-label">Network</div>
+                        <div class="box-desc">DHCP, Firewall, Switches</div>
+                    </div>
+                    <div class="box" onclick="showDetails('identity')">
+                        <div class="box-icon">👤</div>
+                        <div class="box-label">Identity</div>
+                        <div class="box-desc">AD, HR, IAM, SSO</div>
+                    </div>
+                    <div class="box" onclick="showDetails('cmdb')">
+                        <div class="box-icon">📊</div>
+                        <div class="box-label">CMDB</div>
+                        <div class="box-desc">ServiceNow, Jira</div>
+                    </div>
+                    <div class="box" onclick="showDetails('cloud')">
+                        <div class="box-icon">☁️</div>
+                        <div class="box-label">Cloud</div>
+                        <div class="box-desc">AWS, Azure, GCP, K8s</div>
+                    </div>
+                    <div class="box" onclick="showDetails('vuln')">
+                        <div class="box-icon">🔍</div>
+                        <div class="box-label">Vulnerability</div>
+                        <div class="box-desc">Qualys, Tenable, Rapid7</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="arrow">⬇️</div>
+
+            <!-- Normalization Layer -->
+            <div class="layer normalization">
+                <div class="layer-title">⚙️ NORMALIZATION LAYER</div>
+                <div class="boxes">
+                    <div class="box" onclick="showDetails('extraction')">
+                        <div class="box-icon">📝</div>
+                        <div class="box-label">Field Extraction</div>
+                        <div class="box-desc">props.conf, transforms.conf</div>
+                    </div>
+                    <div class="box" onclick="showDetails('mapping')">
+                        <div class="box-icon">🗺️</div>
+                        <div class="box-label">Schema Mapping</div>
+                        <div class="box-desc">CIM alignment, field aliases</div>
+                    </div>
+                    <div class="box" onclick="showDetails('dedup')">
+                        <div class="box-icon">🔗</div>
+                        <div class="box-label">Deduplication</div>
+                        <div class="box-desc">Merge, deduplicate, resolve</div>
+                    </div>
+                    <div class="box" onclick="showDetails('enrichment')">
+                        <div class="box-icon">✨</div>
+                        <div class="box-label">Enrichment</div>
+                        <div class="box-desc">Add metadata, context</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="arrow">⬇️</div>
+
+            <!-- KV Store Layer -->
+            <div class="layer kvstore">
+                <div class="layer-title">💾 KV LOOKUP STORE</div>
+                <div class="boxes">
+                    <div class="box" onclick="showDetails('asset-lookup')">
+                        <div class="box-icon">🖥️</div>
+                        <div class="box-label">asset_master.csv</div>
+                        <div class="box-desc">MAC → hostname → IP → owner</div>
+                    </div>
+                    <div class="box" onclick="showDetails('identity-lookup')">
+                        <div class="box-icon">🆔</div>
+                        <div class="box-label">identity_master.csv</div>
+                        <div class="box-desc">Employee ID → username → email</div>
+                    </div>
+                    <div class="box" onclick="showDetails('correlation-lookup')">
+                        <div class="box-icon">🔀</div>
+                        <div class="box-label">Correlation Tables</div>
+                        <div class="box-desc">Multi-account, device-user</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="arrow">⬇️</div>
+
+            <!-- Consumers Layer -->
+            <div class="layer consumers">
+                <div class="layer-title">📤 CONSUMERS</div>
+                <div class="boxes">
+                    <div class="box" onclick="showDetails('detection')">
+                        <div class="box-icon">🚨</div>
+                        <div class="box-label">Detection Rules</div>
+                        <div class="box-desc">Enriched alerts, correlation</div>
+                    </div>
+                    <div class="box" onclick="showDetails('investigation')">
+                        <div class="box-icon">🔎</div>
+                        <div class="box-label">Investigations</div>
+                        <div class="box-desc">Incident response, hunting</div>
+                    </div>
+                    <div class="box" onclick="showDetails('dashboards')">
+                        <div class="box-icon">📈</div>
+                        <div class="box-label">Dashboards</div>
+                        <div class="box-desc">KPIs, coverage metrics</div>
+                    </div>
+                    <div class="box" onclick="showDetails('compliance')">
+                        <div class="box-icon">✅</div>
+                        <div class="box-label">Compliance</div>
+                        <div class="box-desc">PCI, HIPAA, audit reports</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Feedback Loop -->
+            <div style="position: relative; text-align: center; margin-top: 20px; padding: 15px; background: linear-gradient(90deg, #fbbf24 0%, #f59e0b 100%); border-radius: 8px; color: white;">
+                <strong>🔄 FEEDBACK LOOP: Continuous Improvement</strong>
+                <div style="font-size: 0.9em; margin-top: 5px;">Consumer needs drive normalization refinements</div>
+            </div>
+        </div>
+
+        <!-- Common Pitfalls -->
+        <div class="pitfalls">
+            <div class="pitfalls-title">
+                ⚠️ Common Pitfalls & Solutions
+            </div>
+            <div class="pitfall-list">
+                <div class="pitfall-item">
+                    <div class="pitfall-header">❌ Empty identities.csv</div>
+                    <div class="pitfall-desc">Check: permissions (App/Global), UTF-8 encoding, scheduled search enabled, headers valid</div>
+                </div>
+                <div class="pitfall-item">
+                    <div class="pitfall-header">❌ Field Limit Warnings</div>
+                    <div class="pitfall-desc">Caused by: duplicate attributes, noisy scanner data. Fix: clean upstream, increase limits in SA-IdentityManagement/local/limits.conf, apply dedup</div>
+                </div>
+                <div class="pitfall-item">
+                    <div class="pitfall-header">❌ Stale Lookup Data</div>
+                    <div class="pitfall-desc">Monitor: last_updated timestamps. Fix: verify scheduled searches, check for search failures</div>
+                </div>
+                <div class="pitfall-item">
+                    <div class="pitfall-header">❌ Key Conflicts</div>
+                    <div class="pitfall-desc">Duplicate MACs, username collisions. Fix: apply precedence rules, normalize identifiers</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Legend -->
+        <div class="legend">
+            <div class="legend-title">🎨 Layer Functions</div>
+            <div class="legend-items">
+                <div class="legend-item">
+                    <div class="legend-color" style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);"></div>
+                    <span>Data Sources - Raw telemetry</span>
+                </div>
+                <div class="legend-item">
+                    <div class="legend-color" style="background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);"></div>
+                    <span>Normalization - Transform & standardize</span>
+                </div>
+                <div class="legend-item">
+                    <div class="legend-color" style="background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);"></div>
+                    <span>KV Store - Unified lookups</span>
+                </div>
+                <div class="legend-item">
+                    <div class="legend-color" style="background: linear-gradient(135deg, #43e97b 0%, #38f9d7 100%);"></div>
+                    <span>Consumers - Security operations</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal -->
+    <div id="modal" class="modal" onclick="closeModal()">
+        <div class="modal-content" onclick="event.stopPropagation()">
+            <span class="modal-close" onclick="closeModal()">×</span>
+            <div id="modal-body"></div>
+        </div>
+    </div>
+
+    <script>
+        const details = {
+            'epp': {
+                title: '🛡️ Endpoint Protection Platforms (EPP/EDR)',
+                content: `
+                    <h3>Data Provided:</h3>
+                    <ul>
+                        <li><strong>MAC addresses</strong> - Strong device anchor</li>
+                        <li><strong>Hostnames</strong> - Device names</li>
+                        <li><strong>OS information</strong> - Windows, macOS, Linux versions</li>
+                        <li><strong>Installed software</strong> - Application inventory</li>
+                        <li><strong>Process execution</strong> - Running processes</li>
+                    </ul>
+                    <h3>Examples:</h3>
+                    <p>CrowdStrike Falcon, McAfee EPO, Microsoft Defender ATP, Carbon Black, SentinelOne</p>
+                    <h3>Key Fields:</h3>
+                    <code>src_mac, hostname, os, os_version, agent_version</code>
+                `
+            },
+            'network': {
+                title: '🌐 Network Infrastructure',
+                content: `
+                    <h3>Data Provided:</h3>
+                    <ul>
+                        <li><strong>IP addresses</strong> - Dynamic and static assignments</li>
+                        <li><strong>MAC addresses</strong> - Layer 2 identifiers</li>
+                        <li><strong>DHCP leases</strong> - IP-to-MAC mapping with timestamps</li>
+                        <li><strong>Network traffic</strong> - Connections, flows</li>
+                    </ul>
+                    <h3>Challenge:</h3>
+                    <p>IPs are ephemeral - must correlate IP → MAC → hostname</p>
+                    <h3>Key Fields:</h3>
+                    <code>src_ip, dest_ip, src_mac, dest_mac, lease_time</code>
+                `
+            },
+            'identity': {
+                title: '👤 Identity Sources',
+                content: `
+                    <h3>Data Provided:</h3>
+                    <ul>
+                        <li><strong>Usernames</strong> - Login identifiers</li>
+                        <li><strong>Employee IDs</strong> - Canonical person identifier</li>
+                        <li><strong>Email addresses</strong> - Contact and identity</li>
+                        <li><strong>Group memberships</strong> - Role and access</li>
+                        <li><strong>Manager hierarchy</strong> - Organizational structure</li>
+                    </ul>
+                    <h3>Sources:</h3>
+                    <p>Active Directory, HR systems, IAM platforms, SSO providers, VPN logs</p>
+                    <h3>Key Fields:</h3>
+                    <code>username, employee_id, email, department, manager</code>
+                `
+            },
+            'cmdb': {
+                title: '📊 Configuration Management Database',
+                content: `
+                    <h3>Data Provided:</h3>
+                    <ul>
+                        <li><strong>Asset inventory</strong> - Authoritative device list</li>
+                        <li><strong>Ownership</strong> - Device owners and managers</li>
+                        <li><strong>Cost centers</strong> - Business unit allocation</li>
+                        <li><strong>Locations</strong> - Physical or virtual location</li>
+                        <li><strong>Lifecycle status</strong> - Active, retired, decommissioned</li>
+                    </ul>
+                    <h3>Examples:</h3>
+                    <p>ServiceNow CMDB, Jira Asset Management, Device42</p>
+                    <h3>Key Fields:</h3>
+                    <code>ci_name, owner, cost_center, location, lifecycle_status</code>
+                `
+            },
+            'cloud': {
+                title: '☁️ Cloud Platforms',
+                content: `
+                    <h3>Data Provided:</h3>
+                    <ul>
+                        <li><strong>Instance IDs</strong> - Unique cloud identifiers</li>
+                        <li><strong>Tags</strong> - Metadata for grouping</li>
+                        <li><strong>IAM roles</strong> - Service and user identities</li>
+                        <li><strong>Container IDs</strong> - Docker, Kubernetes pods</li>
+                        <li><strong>Namespaces</strong> - K8s logical groupings</li>
+                    </ul>
+                    <h3>Challenge:</h3>
+                    <p>No MAC addresses, ephemeral instances, dynamic scaling</p>
+                    <h3>Key Fields:</h3>
+                    <code>instance_id, cloud_account, region, tags, pod_name</code>
+                `
+            },
+            'vuln': {
+                title: '🔍 Vulnerability Scanners',
+                content: `
+                    <h3>Data Provided:</h3>
+                    <ul>
+                        <li><strong>CVE lists</strong> - Known vulnerabilities</li>
+                        <li><strong>Risk scores</strong> - CVSS ratings</li>
+                        <li><strong>Asset IPs</strong> - Scanned targets</li>
+                        <li><strong>Patch status</strong> - Up-to-date or outdated</li>
+                    </ul>
+                    <h3>Examples:</h3>
+                    <p>Qualys, Tenable Nessus, Rapid7 InsightVM</p>
+                    <h3>Key Fields:</h3>
+                    <code>dest_ip, cve, cvss_score, severity, first_seen</code>
+                `
+            },
+            'extraction': {
+                title: '📝 Field Extraction',
+                content: `
+                    <h3>Purpose:</h3>
+                    <p>Extract structured fields from raw logs using regex patterns and transforms</p>
+                    <h3>Configuration:</h3>
+                    <ul>
+                        <li><strong>props.conf</strong> - Define extraction rules</li>
+                        <li><strong>transforms.conf</strong> - Field transformation logic</li>
+                        <li><strong>Field aliases</strong> - Rename fields to CIM standard</li>
+                    </ul>
+                    <h3>Example:</h3>
+                    <code>REGEX = (?i)(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}<br>
+                    FORMAT = mac::$0</code>
+                `
+            },
+            'mapping': {
+                title: '🗺️ Schema Mapping',
+                content: `
+                    <h3>Purpose:</h3>
+                    <p>Align diverse field names to Common Information Model (CIM) standards</p>
+                    <h3>Examples:</h3>
+                    <ul>
+                        <li>user_id → user</li>
+                        <li>source_ip → src_ip</li>
+                        <li>computer_name → hostname</li>
+                    </ul>
+                    <h3>Benefits:</h3>
+                    <p>Consistent correlation across all data sources, detection rule portability</p>
+                `
+            },
+            'dedup': {
+                title: '🔗 Deduplication',
+                content: `
+                    <h3>Purpose:</h3>
+                    <p>Merge duplicate entries and resolve conflicts using precedence rules</p>
+                    <h3>Strategies:</h3>
+                    <ul>
+                        <li><strong>Source precedence</strong> - CMDB > AD > DHCP</li>
+                        <li><strong>Timestamp-based</strong> - Keep most recent</li>
+                        <li><strong>Multi-value merge</strong> - Combine all IPs, MACs</li>
+                    </ul>
+                    <h3>SPL Pattern:</h3>
+                    <code>| stats latest(hostname), values(ip) BY mac</code>
+                `
+            },
+            'enrichment': {
+                title: '✨ Enrichment',
+                content: `
+                    <h3>Purpose:</h3>
+                    <p>Add context and metadata to create complete asset/identity profiles</p>
+                    <h3>Enrichment Types:</h3>
+                    <ul>
+                        <li><strong>Geolocation</strong> - IP → city, country</li>
+                        <li><strong>Threat intelligence</strong> - IP reputation</li>
+                        <li><strong>Business context</strong> - Cost center, criticality</li>
+                        <li><strong>Compliance tags</strong> - PCI scope, HIPAA</li>
+                    </ul>
+                `
+            },
+            'asset-lookup': {
+                title: '🖥️ Asset Master Lookup',
+                content: `
+                    <h3>Schema:</h3>
+                    <code>mac (key), hostname, ip, ip_list (mv), os, owner, location,
+                    risk_score, last_seen, source_systems (mv), last_updated</code>
+                    <h3>Update Frequency:</h3>
+                    <p>Hourly for dynamic attributes (IP, last_seen), daily for static (owner, location)</p>
+                    <h3>Correlation Keys:</h3>
+                    <ul>
+                        <li>Primary: MAC address</li>
+                        <li>Fallback: hostname, IP, serial number</li>
+                    </ul>
+                `
+            },
+            'identity-lookup': {
+                title: '🆔 Identity Master Lookup',
+                content: `
+                    <h3>Schema:</h3>
+                    <code>employee_id (key), username, email, full_name, department,
+                    manager, identity_type, start_date, end_date, high_risk_flag</code>
+                    <h3>Update Frequency:</h3>
+                    <p>Daily from HR feed, hourly from AD for group changes</p>
+                    <h3>Correlation Keys:</h3>
+                    <ul>
+                        <li>Primary: employee_id</li>
+                        <li>Fallback: username, email</li>
+                    </ul>
+                `
+            },
+            'correlation-lookup': {
+                title: '🔀 Correlation Tables',
+                content: `
+                    <h3>Types:</h3>
+                    <ul>
+                        <li><strong>Multi-account</strong> - Link user's standard + admin accounts</li>
+                        <li><strong>Device-user</strong> - Primary user per device</li>
+                        <li><strong>Cloud identity</strong> - IAM role → employee mapping</li>
+                        <li><strong>Certificate mapping</strong> - Cert CN → username</li>
+                    </ul>
+                    <h3>Use Cases:</h3>
+                    <p>Privilege escalation detection, asset ownership, identity correlation</p>
+                `
+            },
+            'detection': {
+                title: '🚨 Detection Rules',
+                content: `
+                    <h3>Enrichment Benefits:</h3>
+                    <ul>
+                        <li>Alert prioritization based on asset criticality</li>
+                        <li>Context-aware thresholds (exec vs contractor)</li>
+                        <li>Reduced false positives with owner context</li>
+                        <li>Automated assignment to responsible team</li>
+                    </ul>
+                    <h3>Example:</h3>
+                    <code>| lookup asset_master.csv ip as dest_ip OUTPUT owner, criticality</code>
+                `
+            },
+            'investigation': {
+                title: '🔎 Investigations',
+                content: `
+                    <h3>Enrichment Benefits:</h3>
+                    <ul>
+                        <li>Complete asset timeline with all identifiers</li>
+                        <li>User activity correlation across systems</li>
+                        <li>Manager notification for insider threats</li>
+                        <li>Asset relationship mapping (lateral movement)</li>
+                    </ul>
+                    <h3>Example Query:</h3>
+                    <code>index=* src_ip=10.1.2.3 | lookup asset_master OUTPUT *</code>
+                `
+            },
+            'dashboards': {
+                title: '📈 Dashboards',
+                content: `
+                    <h3>KPI Tracking:</h3>
+                    <ul>
+                        <li><strong>Coverage rate</strong> - % assets with full context</li>
+                        <li><strong>Resolution rate</strong> - % events with enrichment</li>
+                        <li><strong>Lookup freshness</strong> - Age of data</li>
+                        <li><strong>Source diversity</strong> - # sources per asset</li>
+                    </ul>
+                    <h3>Operational Dashboards:</h3>
+                    <p>Lookup health, field limit warnings, scheduled search status</p>
+                `
+            },
+            'compliance': {
+                title: '✅ Compliance Reporting',
+                content: `
+                    <h3>Use Cases:</h3>
+                    <ul>
+                        <li><strong>PCI DSS</strong> - Scope definition, access controls</li>
+                        <li><strong>HIPAA</strong> - PHI system inventory, audit trails</li>
+                        <li><strong>SOX</strong> - Financial system access tracking</li>
+                        <li><strong>GDPR</strong> - Data subject identification</li>
+                    </ul>
+                    <h3>Benefits:</h3>
+                    <p>Accurate scope, complete audit trails, owner accountability</p>
+                `
+            }
+        };
+
+        function showDetails(id) {
+            const modal = document.getElementById('modal');
+            const modalBody = document.getElementById('modal-body');
+            const detail = details[id];
+
+            if (detail) {
+                modalBody.innerHTML = `
+                    <div class="modal-title">${detail.title}</div>
+                    ${detail.content}
+                `;
+                modal.style.display = 'flex';
+            }
+        }
+
+        function closeModal() {
+            document.getElementById('modal').style.display = 'none';
+        }
+
+        // Close modal on Escape key
+        document.addEventListener('keydown', function(e) {
+            if (e.key === 'Escape') {
+                closeModal();
+            }
+        });
+    </script>
+</body>
+</html>
